@@ -30,6 +30,7 @@ h3{font-size:16px;margin:18px 0 8px}
 .note.bad .hd{fill:var(--bad)}
 .ghost .hd{fill:var(--hint);opacity:.6}
 .hole{fill:var(--card)}
+.lab{font:700 12px "Atkinson Hyperlegible",system-ui,sans-serif;fill:var(--show);paint-order:stroke;stroke:var(--card);stroke-width:4px}
 .nm{font:700 13px "Atkinson Hyperlegible",system-ui,sans-serif;fill:var(--ok);paint-order:stroke;stroke:var(--card);stroke-width:4px}
 .glbl{font:700 9px "Atkinson Hyperlegible",system-ui,sans-serif;fill:var(--hint);paint-order:stroke;stroke:var(--card);stroke-width:3px}
 .msg{min-height:60px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:19px;font-weight:700;padding:4px 8px;text-wrap:balance}
@@ -39,6 +40,8 @@ button,select{font:inherit;color:var(--ink);background:var(--card);border:1px so
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--show);outline-offset:2px}
 button.primary{background:var(--ink);color:var(--card);border-color:var(--ink);font-weight:700}
 button.primary.on{background:var(--ok);border-color:var(--ok);color:#fff}
+#labB[aria-pressed=true],#awakeB[aria-pressed=true]{background:var(--show);border-color:var(--show);color:#fff}
+#awakeB[disabled]{opacity:.55;cursor:default}
 button.metro.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
 .hear{display:flex;align-items:center;gap:14px;padding:0 0 14px;color:var(--soft);font-size:15px;justify-content:center;flex-wrap:wrap}
 .hear b{color:var(--ink);display:inline-block;min-width:3ch}
@@ -122,7 +125,7 @@ details li{margin-bottom:6px}
   <section class="stand">
     <div class="sessbar">
       <div id="clockWrap" class="clockwrap"><span class="small">Practice time</span> <span id="clock" class="clock">0:00</span></div>
-      <div class="sbtns"><button id="pauseB">Pause</button><button id="finishB" class="primary">Finish &amp; see report</button></div>
+      <div class="sbtns"><button id="awakeB" aria-pressed="true" title="Keep the phone screen from turning off while this page is open">Screen stays on</button><button id="pauseB">Pause</button><button id="finishB" class="primary">Finish &amp; see report</button></div>
     </div>
     <div class="paper">
       <svg id="staff" role="img" aria-label="Music staff showing what to play"></svg>
@@ -133,6 +136,7 @@ details li{margin-bottom:6px}
         <button id="hintB">Hint</button>
         <button id="showB">Show me</button>
         <button id="skipB">Skip</button>
+        <button id="labB" aria-pressed="false" title="Show the letter name beside each note. Answers with names showing don’t count as a first try.">Note names: off</button>
       </div>
       <div class="hear">
         <span>Hearing: <b id="heard">–</b></span>
@@ -257,7 +261,7 @@ const store={
   get(k,d){try{const v=localStorage.getItem('noteReader.'+k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem('noteReader.'+k,JSON.stringify(v))}catch(e){}}
 };
-const S=Object.assign({mode:'notes',clef:'treble',level:0,clevel:0,acc:false,inv:false,anyOct:false,names:true,sens:6,cal:0,bpm:60,pace:4,vol:6},store.get('settings',{}));
+const S=Object.assign({mode:'notes',clef:'treble',level:0,clevel:0,acc:false,inv:false,anyOct:false,names:true,labels:false,awake:true,sens:6,cal:0,bpm:60,pace:4,vol:6},store.get('settings',{}));
 let notes=store.get('notes',{});
 const saveS=()=>store.set('settings',S);
 
@@ -367,9 +371,12 @@ function draw(){
       if(n.acc){o+=`<text class="acc" x="${NX-G*1.75-(ai%2)*G*1.15}" y="${y+G*(n.acc>0?.55:.3)}" font-size="${G*1.9}" text-anchor="middle">${accStr(n.acc)}</text>`;ai++}
     }
     for(const n of cur.notes)o+=head(NX,yOf(n,L),'note '+noteState);
-    if(reveal){
-      const ys=cur.notes.map(n=>yOf(n,L)),ym=(Math.min(...ys)+Math.max(...ys))/2;
-      o+=`<text class="nm" x="${NX+G*1.4}" y="${ym+5}">${cur.kind==='chord'?cur.name:cur.label}</text>`;
+    const ys=cur.notes.map(n=>yOf(n,L));
+    if(S.labels)for(const n of cur.notes)o+=`<text class="lab" x="${NX+G*1.6}" y="${yOf(n,L)+4.5}">${n.label}</text>`;
+    if(reveal&&!(S.labels&&cur.kind==='note')){
+      const ym=(Math.min(...ys)+Math.max(...ys))/2;
+      o+=S.labels?`<text class="nm" x="${NX}" y="${Math.min(...ys)-G*1.2}" text-anchor="middle">${cur.name}</text>`
+        :`<text class="nm" x="${NX+G*1.4}" y="${ym+5}">${cur.kind==='chord'?cur.name:cur.label}</text>`;
     }
   }
   staff.innerHTML=o;
@@ -413,7 +420,7 @@ function next(){
   draw();
 }
 function success(markMs){
-  const now=performance.now(),ms=now-t0,first=!missed&&!usedHelp;
+  const now=performance.now(),ms=now-t0,first=!missed&&!usedHelp&&!S.labels;
   record(ms,first);
   noteState='ok';reveal=reveal||S.names;answered=true;
   clearMarks('show');clearMarks('sel');sel.clear();
@@ -543,7 +550,7 @@ function buildReport(){
     ${group('You know these well',well,'Nothing yet. Every one needs a clean first try in under 4 seconds.')}
     ${group('Getting there',mid,'None.')}
     ${group('Still learning',learn,n?'Nothing here. Nice work.':'Play a few and they’ll show up here.')}
-    <p class="small">Counts show first-try answers out of times played, then average time. Hint and Show me don’t count as a first try.</p>`;
+    <p class="small">Counts show first-try answers out of times played, then average time. Hint, Show me and answers with note names showing don’t count as a first try.</p>`;
   const L=arr=>arr.length?arr.map(i=>`${i.label} (${i.clef}) ${i.first}/${i.n}, ${i.avg.toFixed(1)} s`).join('; '):'none';
   const text=`Note Reader practice report, ${new Date().toLocaleString()}\nPractice time: ${fmtClock(dur)} · Played: ${n} · First try: ${n?pct(acc):'–'} · Average: ${n?avg.toFixed(1)+' s':'–'}\n\n${P.join('\n\n')}\n\nKnow well: ${L(well)}\nGetting there: ${L(mid)}\nStill learning: ${L(learn)}`;
   return {html,text,entry:{t:Date.now(),kind,n,acc,avg,dur,mastered}};
@@ -868,7 +875,32 @@ $('copyR').addEventListener('click',async e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('ov').classList.contains('on'))closeReport(true)});
 
-buildKb();syncUI();renderStats();next();
+function labUI(){const b=$('labB');b.setAttribute('aria-pressed',S.labels);b.textContent='Note names: '+(S.labels?'on':'off')}
+$('labB').addEventListener('click',()=>{S.labels=!S.labels;saveS();labUI();if(S.labels&&cur&&noteState!=='ok')usedHelp=true;draw()});
+
+/* keep the screen on (Screen Wake Lock API, works in Chrome on Android) */
+let wakeLock=null;
+const canWake='wakeLock' in navigator;
+function awakeUI(){
+  const b=$('awakeB');
+  if(!canWake){b.disabled=true;b.setAttribute('aria-pressed','false');b.textContent='Screen lock: not supported here';return}
+  b.setAttribute('aria-pressed',S.awake);
+  b.textContent=S.awake?(wakeLock?'Screen stays on':'Screen stays on (tap anywhere)'):'Screen may sleep';
+}
+async function keepAwake(){
+  if(!canWake||!S.awake||wakeLock||document.visibilityState!=='visible')return awakeUI();
+  try{
+    wakeLock=await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release',()=>{wakeLock=null;awakeUI()});
+  }catch(e){wakeLock=null}
+  awakeUI();
+}
+async function releaseAwake(){const w=wakeLock;wakeLock=null;if(w){try{await w.release()}catch(e){}}awakeUI()}
+$('awakeB').addEventListener('click',()=>{S.awake=!S.awake;saveS();if(S.awake)keepAwake();else releaseAwake()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake()});
+document.addEventListener('pointerdown',()=>{if(S.awake&&!wakeLock)keepAwake()},true);
+
+buildKb();syncUI();labUI();renderStats();next();keepAwake();
 }
 </script>
 </body>
